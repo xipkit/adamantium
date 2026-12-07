@@ -118,7 +118,7 @@ runs:
         echo "key=adamantium-v1-${RUNNER_OS}-${RUNNER_ARCH}-${compiler}-${source_key}" >> "$GITHUB_OUTPUT"
     - name: Restore cargo-adamantium
       id: cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/adamantium/bin
         key: ${{ steps.cache-key.outputs.key }}
