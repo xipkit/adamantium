@@ -73,7 +73,7 @@ The `warnings` array holds warnings about the Adamantium Clippy configuration an
 permissions:
   security-events: write
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   - run: cargo install --locked cargo-adamantium
   # Findings exit with 1; let them through so code scanning can show them.
   - run: cargo adamantium check --format sarif > adamantium.sarif || [ $? -eq 1 ]
@@ -592,7 +592,7 @@ The GitHub Action installs the command from an exact crates.io release or a pinn
 
 ```yaml
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
   - uses: dtolnay/rust-toolchain@stable
     with:
       components: clippy
