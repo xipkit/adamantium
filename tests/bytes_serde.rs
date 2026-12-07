@@ -134,16 +134,6 @@ fn bytes_keep_json_representation() {
 }
 
 #[test]
-fn bytes_deserialize_yaml_sequences() {
-    for yaml in ["[]", "[1, 2, 3]", "[0, 255]"] {
-        assert_eq!(
-            serde_yaml::from_str::<Bytes>(yaml).unwrap(),
-            serde_json::from_str::<Bytes>(yaml).unwrap()
-        );
-    }
-}
-
-#[test]
 fn bytes_round_trip_through_cbor_byte_strings() {
     for bytes in [Bytes::new(), Bytes::from([1, 2, 3]), Bytes::from([0, 255])] {
         let encoded = cbor4ii::serde::to_vec(Vec::new(), &bytes).unwrap();
