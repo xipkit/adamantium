@@ -29,10 +29,20 @@ jobs:
           components: clippy
       - name: Build and stage the native library
         run: |
-          rustup toolchain install nightly-2026-08-20 --profile minimal --component rustc-dev,llvm-tools-preview,rustfmt
+          channel=$(sed -n \
+            -e 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' \
+            -e "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*'\([^']*\)'[[:space:]]*\(#.*\)\{0,1\}$/\1/p" \
+            lints/rust-toolchain.toml)
+          case "$channel" in
+            ""|-*|*[[:space:]]*)
+              printf '%s\n' "error: could not read toolchain channel from lints/rust-toolchain.toml" >&2
+              exit 1
+              ;;
+          esac
+          rustup toolchain install "$channel" --profile minimal --component rustc-dev,llvm-tools-preview,rustfmt
           cargo install --locked --version 6.4.0 cargo-dylint dylint-link
           ./lints/build.sh
-          cargo +nightly-2026-08-20 fmt --manifest-path lints/Cargo.toml -- --check
+          cargo "+$channel" fmt --manifest-path lints/Cargo.toml -- --check
           python3 lints/stage-release.py "$PLATFORM" "$CARGO_TARGET_DIR" "$RUNNER_TEMP/deep"
       - name: Exercise the CLI with the staged release pin
         run: |
