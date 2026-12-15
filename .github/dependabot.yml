@@ -1,0 +1,33 @@
+version: 2
+updates:
+  # Covers .github/workflows/* and the root composite action.yml.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  # Covers the root workspace and cli/. Leaves lints/ out because its
+  # dylint_linting pin is tied to the nightly toolchain in lints/rust-toolchain.toml.
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    ignore:
+      # Replay artifacts identify these versions; keep the engine's components pinned too.
+      - dependency-name: shuttle
+      - dependency-name: shuttle-engine
+      - dependency-name: shuttle-std
+      - dependency-name: shuttle-schedulers
+      # Exact baseline for the persistent-structure benchmarks.
+      - dependency-name: im

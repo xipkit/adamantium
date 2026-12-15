@@ -21,7 +21,7 @@ jobs:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       RUSTUP_TOOLCHAIN: stable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
       - uses: dtolnay/rust-toolchain@stable
@@ -41,7 +41,7 @@ jobs:
           python3 lints/test-deep.py target/debug/cargo-adamantium "$RUNNER_TEMP/deep" "$PLATFORM"
           library=$(find target/release -maxdepth 1 -name 'libadamantium_lints@*')
           python3 lints/test.py --cli target/debug/cargo-adamantium --library "$library"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: deep-${{ matrix.platform }}
           path: ${{ runner.temp }}/deep/
