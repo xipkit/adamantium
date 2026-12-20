@@ -13,7 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
-const DYLINT: &str = "6.4.0";
+pub(crate) const DYLINT: &str = "6.4.0";
 const SOURCE_HINT: &str = "use --dylint-library with a library built from your checkout";
 
 #[derive(Deserialize)]
