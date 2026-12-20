@@ -6,7 +6,10 @@ use std::{
 
 use anyhow::{Context, Result};
 
-use crate::lints::{self, EXPERIMENTAL_LINTS};
+use crate::{
+    deep::DYLINT,
+    lints::{self, EXPERIMENTAL_LINTS},
+};
 
 pub(super) fn write_clippy_config(
     dir: &Path,
@@ -78,7 +81,9 @@ pub(super) fn dylint_command(
         .arg(&library)
         .stdin(Stdio::null())
         .output()
-        .context("loading the experimental lints; install cargo-dylint 6.4.0 first")?;
+        .with_context(|| {
+            format!("loading the experimental lints; install cargo-dylint {DYLINT} first")
+        })?;
     anyhow::ensure!(
         listed.status.success(),
         "loading the experimental lints: {}",
