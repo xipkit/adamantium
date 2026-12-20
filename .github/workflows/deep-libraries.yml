@@ -39,8 +39,16 @@ jobs:
               exit 1
               ;;
           esac
+          dylint=$(sed -n \
+            -e 's/^[[:space:]]*dylint_linting[[:space:]]*=[[:space:]]*"=\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' \
+            -e "s/^[[:space:]]*dylint_linting[[:space:]]*=[[:space:]]*'=\([^']*\)'[[:space:]]*\(#.*\)\{0,1\}$/\1/p" \
+            lints/Cargo.toml)
+          if [[ ! "$dylint" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf '%s\n' "error: expected an exact dylint_linting pin (=X.Y.Z) in lints/Cargo.toml" >&2
+            exit 1
+          fi
           rustup toolchain install "$channel" --profile minimal --component rustc-dev,llvm-tools-preview,rustfmt
-          cargo install --locked --version 6.4.0 cargo-dylint dylint-link
+          cargo install --locked --version "$dylint" cargo-dylint dylint-link
           ./lints/build.sh
           cargo "+$channel" fmt --manifest-path lints/Cargo.toml -- --check
           python3 lints/stage-release.py "$PLATFORM" "$CARGO_TARGET_DIR" "$RUNNER_TEMP/deep"

@@ -228,6 +228,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn dylint_matches_the_lint_library_pin() -> Result<()> {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../lints/Cargo.toml");
+        let manifest: toml_edit::DocumentMut = fs::read_to_string(path)?.parse()?;
+        let pin = manifest
+            .get("dependencies")
+            .and_then(|deps| deps.get("dylint_linting"))
+            .and_then(toml_edit::Item::as_str)
+            .context("missing dylint_linting version in lints/Cargo.toml")?;
+        assert_eq!(
+            pin,
+            format!("={DYLINT}"),
+            "deep::DYLINT must match lints/Cargo.toml"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn only_verified_downloads_enter_the_cache() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("release").join("library");
