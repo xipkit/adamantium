@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Exercise the opt-in CLI with real compilers; requires explicit setup in README.md."""
+from __future__ import annotations
+
 import argparse
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -14,7 +17,8 @@ parser.add_argument("--cli", type=Path, required=True)
 parser.add_argument("--library", type=Path, required=True)
 args = parser.parse_args()
 cli, library = args.cli.resolve(), args.library.resolve()
-fixture = Path(__file__).resolve().parent / "fixtures"
+lints = Path(__file__).resolve().parent
+fixture = lints / "fixtures"
 rules = {
     "blocking": "adamantium_blocking_in_async",
     "actor-blocking": "adamantium_blocking_in_actor",
@@ -22,6 +26,34 @@ rules = {
     "limit": "adamantium_nested_limit",
     "race": "adamantium_race_with_timer",
 }
+
+
+def read_pin(filename: str, key: str) -> str:
+    """Read a quoted assignment in the format used by the native build scripts."""
+    pattern = rf"""^\s*{key}\s*=\s*(["'])([^"']+)\1\s*(?:#.*)?$"""
+    matches = re.findall(pattern, (lints / filename).read_text(), re.MULTILINE)
+    assert len(matches) == 1, f"expected one {key} pin in lints/{filename}"
+    return matches[0][1]
+
+
+def check_readme_pins() -> None:
+    """Check the setup instructions and library filenames against the build pins."""
+    channel = read_pin("rust-toolchain.toml", "channel")
+    version = re.fullmatch(r"=(\d+\.\d+\.\d+)", read_pin("Cargo.toml", "dylint_linting"))
+    assert version, "expected an exact Dylint pin in lints/Cargo.toml"
+    dylint = version[1]
+    readme = (lints / "README.md").read_text()
+    for name, pattern, pin in (
+        ("rustup", r"\brustup toolchain install\s+(\S+)", channel),
+        ("toolchain", r"\b(nightly-\d+-\d+-\d+)\b", channel),
+        ("cargo-dylint", r"\bcargo-dylint\s+(\d[\w.+-]*\b)", dylint),
+        ("cargo install", r"--version\s+(\S+)\s+cargo-dylint\b", dylint),
+    ):
+        matches = list(re.finditer(pattern, readme))
+        assert matches, f"lints/README.md: missing {name} version"
+        for match in matches:
+            line = readme.count("\n", 0, match.start(1)) + 1
+            assert match[1] == pin, f"lints/README.md:{line}: expected {pin}, found {match[1]}"
 
 
 def check(root, *extra, expected=1, lib=library, env=None, options=()):
@@ -53,6 +85,8 @@ def marked(root, extra=False, member=True, targets=True):
                 expected.append((rules.get(marker, rules["blocking"]), file, number))
     return sorted(expected)
 
+
+check_readme_pins()
 
 # Use copies: compile-error and skip-list cases must not mutate checked-in fixtures.
 with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
