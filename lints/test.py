@@ -1,20 +1,24 @@
 #!/usr/bin/env python3
 """Exercise the opt-in CLI with real compilers; requires explicit setup in README.md."""
+from __future__ import annotations
+
 import argparse
 import json
 import os
-from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--cli", type=Path, required=True)
 parser.add_argument("--library", type=Path, required=True)
 args = parser.parse_args()
 cli, library = args.cli.resolve(), args.library.resolve()
-fixture = Path(__file__).resolve().parent / "fixtures"
+lints = Path(__file__).resolve().parent
+fixture = lints / "fixtures"
 rules = {
     "blocking": "adamantium_blocking_in_async",
     "actor-blocking": "adamantium_blocking_in_actor",
@@ -24,13 +28,41 @@ rules = {
 }
 
 
+def read_pin(filename: str, key: str) -> str:
+    """Read a quoted assignment in the format used by the native build scripts."""
+    pattern = rf"""^\s*{key}\s*=\s*(["'])([^"']+)\1\s*(?:#.*)?$"""
+    matches = re.findall(pattern, (lints / filename).read_text(), re.MULTILINE)
+    assert len(matches) == 1, f"expected one {key} pin in lints/{filename}"
+    return matches[0][1]
+
+
+def check_readme_pins() -> None:
+    """Check the setup instructions and library filenames against the build pins."""
+    channel = read_pin("rust-toolchain.toml", "channel")
+    version = re.fullmatch(r"=(\d+\.\d+\.\d+)", read_pin("Cargo.toml", "dylint_linting"))
+    assert version, "expected an exact Dylint pin in lints/Cargo.toml"
+    dylint = version[1]
+    readme = (lints / "README.md").read_text()
+    for name, pattern, pin in (
+        ("rustup", r"\brustup toolchain install\s+(\S+)", channel),
+        ("toolchain", r"\b(nightly-\d+-\d+-\d+)\b", channel),
+        ("cargo-dylint", r"\bcargo-dylint\s+(\d[\w.+-]*\b)", dylint),
+        ("cargo install", r"--version\s+(\S+)\s+cargo-dylint\b", dylint),
+    ):
+        matches = list(re.finditer(pattern, readme))
+        assert matches, f"lints/README.md: missing {name} version"
+        for match in matches:
+            line = readme.count("\n", 0, match.start(1)) + 1
+            assert match[1] == pin, f"lints/README.md:{line}: expected {pin}, found {match[1]}"
+
+
 def check(root, *extra, expected=1, lib=library, env=None, options=()):
     command = [str(cli), "check", str(root), "--format", "json"]
     command += list(options)
     if lib is not None:
         command += ["--dylint-library", str(lib)]
     command += ["--", "--locked", *extra]
-    result = subprocess.run(command, capture_output=True, text=True, env=env)
+    result = subprocess.run(command, check=False, capture_output=True, text=True, env=env)
     assert result.returncode == expected, (command, result.stdout, result.stderr)
     report = json.loads(result.stdout)
     assert report["schema_version"] == 3, report
@@ -54,6 +86,8 @@ def marked(root, extra=False, member=True, targets=True):
     return sorted(expected)
 
 
+check_readme_pins()
+
 # Use copies: compile-error and skip-list cases must not mutate checked-in fixtures.
 with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
     root = Path(temporary) / "consumer"
@@ -71,7 +105,10 @@ with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
     nested = len([x for x in marked(root) if x[0] == rules["nested"]])
     assert known["baselined"][rules["nested"]] == nested, known
     assert diagnostics(check(root, options=("--strict",))) == marked(root)
-    sarif = subprocess.run([str(cli), "check", str(root), "--format", "sarif", "--dylint-library", str(library), "--", "--locked"], capture_output=True, text=True)
+    sarif = subprocess.run(
+        [str(cli), "check", str(root), "--format", "sarif", "--dylint-library", str(library), "--", "--locked"],
+        check=False, capture_output=True, text=True,
+    )
     assert sarif.returncode == 1, sarif.stderr
     results = json.loads(sarif.stdout)["runs"][0]["results"]
     assert sum(r["ruleId"] == rules["nested"] for r in results) == nested, results
@@ -100,6 +137,7 @@ with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
 
     # Real findings must not mask an unavailable driver or a failed compilation.
     cargo = shutil.which("cargo")
+    assert cargo is not None, "cargo must be on PATH for the missing-driver test"
     shim = root / "cargo-without-dylint"
     shim.write_text('#!/bin/sh\nif [ "$1" = dylint ]; then echo "dylint unavailable" >&2; exit 127; fi\nexec ' + shlex.quote(cargo) + ' "$@"\n')
     shim.chmod(0o755)
