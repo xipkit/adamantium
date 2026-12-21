@@ -3,11 +3,11 @@
 import argparse
 import json
 import os
-from pathlib import Path
 import shlex
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--cli", type=Path, required=True)
@@ -30,7 +30,7 @@ def check(root, *extra, expected=1, lib=library, env=None, options=()):
     if lib is not None:
         command += ["--dylint-library", str(lib)]
     command += ["--", "--locked", *extra]
-    result = subprocess.run(command, capture_output=True, text=True, env=env)
+    result = subprocess.run(command, check=False, capture_output=True, text=True, env=env)
     assert result.returncode == expected, (command, result.stdout, result.stderr)
     report = json.loads(result.stdout)
     assert report["schema_version"] == 3, report
@@ -71,7 +71,10 @@ with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
     nested = len([x for x in marked(root) if x[0] == rules["nested"]])
     assert known["baselined"][rules["nested"]] == nested, known
     assert diagnostics(check(root, options=("--strict",))) == marked(root)
-    sarif = subprocess.run([str(cli), "check", str(root), "--format", "sarif", "--dylint-library", str(library), "--", "--locked"], capture_output=True, text=True)
+    sarif = subprocess.run(
+        [str(cli), "check", str(root), "--format", "sarif", "--dylint-library", str(library), "--", "--locked"],
+        check=False, capture_output=True, text=True,
+    )
     assert sarif.returncode == 1, sarif.stderr
     results = json.loads(sarif.stdout)["runs"][0]["results"]
     assert sum(r["ruleId"] == rules["nested"] for r in results) == nested, results
@@ -100,6 +103,7 @@ with tempfile.TemporaryDirectory(prefix="adamantium-lints-") as temporary:
 
     # Real findings must not mask an unavailable driver or a failed compilation.
     cargo = shutil.which("cargo")
+    assert cargo is not None, "cargo must be on PATH for the missing-driver test"
     shim = root / "cargo-without-dylint"
     shim.write_text('#!/bin/sh\nif [ "$1" = dylint ]; then echo "dylint unavailable" >&2; exit 127; fi\nexec ' + shlex.quote(cargo) + ' "$@"\n')
     shim.chmod(0o755)
