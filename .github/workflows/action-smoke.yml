@@ -14,6 +14,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  SMOKE_REV: 576dff216296d5e8a960c6972779639e93e40f7c
+
 jobs:
   cold:
     runs-on: ubuntu-latest
@@ -24,7 +27,7 @@ jobs:
           components: clippy
       - uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/clean
 
   cached:
@@ -37,14 +40,14 @@ jobs:
           components: clippy
       - uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/clean
       - name: Check violations fail
         id: violations
         continue-on-error: true
         uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/violations
           sarif: 'true'
       - name: Assert violations failed
@@ -59,7 +62,7 @@ jobs:
       - name: Exercise optional inputs
         uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/action-smoke
           sarif: 'true'
           upload-sarif: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -71,7 +74,7 @@ jobs:
       - name: Upload another SARIF category
         uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/action-smoke
           sarif: 'true'
           upload-sarif: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -83,7 +86,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           working-directory: cli/tests/fixtures/action-smoke
           deps: 'true'
           deps-args: |
@@ -97,7 +100,7 @@ jobs:
         continue-on-error: true
         uses: ./
         with:
-          rev: 576dff216296d5e8a960c6972779639e93e40f7c
+          rev: ${{ env.SMOKE_REV }}
           deps: 'yes'
       - name: Assert invalid input failed
         if: steps.invalid.outcome != 'failure'
