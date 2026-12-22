@@ -350,6 +350,7 @@ impl<T> Feed<T> {
     ///
     /// Dropping the returned future loses nothing: an event stays queued
     /// until it is returned.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive(&mut self) -> Result<T, Ended> {
         self.inbox.arrived.wait_for(|| self.next()).await
     }
@@ -370,6 +371,7 @@ impl<T> Feed<T> {
     /// equally ready deadline, as in [`Tasks::run_until`](crate::Tasks::run_until).
     /// Ending early leaves the queue as it was.
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive_until(
         &mut self,
         cancellation: &Cancellation,

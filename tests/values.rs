@@ -1,4 +1,6 @@
-use adamantium::{Actor, Array, Bytes, Channel, Map, Receiver, Sender, Set, Str};
+use adamantium::{
+    Actor, Array, Bytes, Channel, Fanout, Map, Receiver, Reply, Sender, Set, Str, Topic,
+};
 #[cfg(feature = "tokio")]
 use adamantium::{Cancellation, ScopeError, Task, Tasks};
 
@@ -21,6 +23,108 @@ fn everything_crosses_a_task() {
         assert_send_sync::<Task<i64, String>>();
         assert_send_sync::<Cancellation>();
         assert_send_sync::<ScopeError<String>>();
+    }
+}
+
+#[test]
+fn message_futures_are_send_when_the_message_is_send() {
+    fn assert_send(_: impl Future + Send) {}
+
+    fn check<T: Send>(message: impl Fn() -> T) {
+        let channel = Channel::bounded(1);
+        let (reply, answer) = Reply::<T>::pair();
+        let fanout = Fanout::<T>::new(1);
+        let mut feed = fanout.subscribe();
+
+        assert_send(channel.send(message()));
+        assert_send(channel.receive());
+        assert_send(reply.closed());
+        assert_send(answer.receive());
+        assert_send(feed.receive());
+
+        #[cfg(feature = "tokio")]
+        {
+            let cancel = Cancellation::new();
+            let mut batch = Vec::new();
+            assert_send(channel.send_until(&cancel, None, message()));
+            assert_send(channel.receive_until(&cancel, None));
+            assert_send(channel.receive_batch_until(
+                &cancel,
+                1,
+                std::time::Duration::ZERO,
+                &mut batch,
+            ));
+            assert_send(answer.receive_until(&cancel, None));
+            assert_send(feed.receive_until(&cancel, None));
+        }
+    }
+
+    check(String::new);
+}
+
+#[test]
+fn local_messages_need_not_be_send() {
+    use futures_util::FutureExt;
+
+    fn ready<F: Future>(future: F) -> F::Output {
+        future.now_or_never().expect("operation should be ready")
+    }
+
+    #[expect(clippy::disallowed_types, reason = "a deliberately local message")]
+    let message = std::rc::Rc::new(7);
+
+    let channel = Channel::bounded(1);
+    assert_eq!(ready(channel.send(message.clone())), Ok(()));
+    assert_eq!(ready(channel.receive()), Some(message.clone()));
+
+    let (reply, answer) = Reply::pair();
+    assert!(reply.closed().now_or_never().is_none());
+    reply.send(message.clone()).unwrap();
+    assert_eq!(ready(answer.receive()), Some(message.clone()));
+
+    let fanout = Fanout::new(1);
+    let mut feed = fanout.subscribe();
+    fanout.send(message.clone()).unwrap();
+    assert_eq!(ready(feed.receive()), Ok(message.clone()));
+
+    let mut topic = Topic::new(1);
+    let subscriber = topic.subscribe();
+    assert_eq!(ready(topic.send(message.clone())), 1);
+    assert_eq!(subscriber.try_receive(), Ok(message.clone()));
+
+    #[cfg(feature = "tokio")]
+    {
+        use adamantium::{FeedError, ReceiveError, SendError};
+        use std::time::Duration;
+
+        let cancel = Cancellation::new();
+        cancel.cancel();
+        let mut batch = Vec::new();
+        let cancelled = SendError::Cancelled(message.clone());
+        assert_eq!(
+            ready(channel.send_until(&cancel, None, message.clone())),
+            Err(cancelled.clone())
+        );
+        assert_eq!(
+            ready(channel.receive_until(&cancel, None)),
+            Err(ReceiveError::Cancelled)
+        );
+        assert_eq!(
+            ready(channel.receive_batch_until(&cancel, 1, Duration::ZERO, &mut batch)),
+            Err(ReceiveError::Cancelled)
+        );
+        assert_eq!(
+            ready(answer.receive_until(&cancel, None)),
+            Err(ReceiveError::Cancelled)
+        );
+        assert_eq!(
+            ready(feed.receive_until(&cancel, None)),
+            Err(FeedError::Cancelled)
+        );
+        assert_eq!(
+            ready(topic.send_until(&cancel, None, message)),
+            Err(cancelled)
+        );
     }
 }
 

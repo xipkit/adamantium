@@ -106,6 +106,26 @@ The rules have limits.
 - **Arithmetic can panic in the default tier.** The strict tier reports arithmetic operators that can panic.
 - **Neither tier prevents stack exhaustion** or panics inside called methods.
 
+### Generic futures on Rust 1.102 beta
+
+On Rust 1.102.0-beta.1, `cargo adamantium check` can report
+`clippy::future_not_send` for a future that is `Send` whenever its payload is
+`Send`. This can show up as a new finding against a baseline from an earlier
+toolchain. For example, Clippy flags `nested` below, but rustc accepts `check`.
+
+```rust
+pub async fn nested<T>(_: Vec<Vec<Vec<T>>>) {}
+
+pub fn check<T: Send>(values: Vec<Vec<Vec<T>>>) {
+    fn assert_send(_: impl Send) {}
+    assert_send(nested(values));
+}
+```
+
+Check the returned future under the bounds its callers need. Adding `T: Send`
+to `nested` itself would also prevent callers from using local values on a
+single thread.
+
 ### Reference cycles
 
 The rules do not detect or collect strong reference cycles.
