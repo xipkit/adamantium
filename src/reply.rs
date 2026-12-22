@@ -106,6 +106,7 @@ impl<T> Reply<T> {
 
     /// Waits until the receiver is dropped or closed, so work whose answer
     /// nobody wants can stop early.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn closed(&self) {
         self.closed
             .wait_for(|| self.is_closed().then_some(()))
@@ -119,6 +120,7 @@ impl<T> ReplyReceiver<T> {
     ///
     /// Dropping the returned future loses nothing: a reply sent meanwhile
     /// stays for the next receive.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive(&self) -> Option<T> {
         self.inner.receive().await
     }
@@ -156,6 +158,7 @@ impl<T> ReplyReceiver<T> {
     /// # }
     /// ```
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive_until(
         &self,
         cancellation: &Cancellation,
