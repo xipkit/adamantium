@@ -211,49 +211,6 @@ async fn join_next(set: &Locked<JoinSet>) -> Option<Result<(), JoinError>> {
     poll_fn(|cx| set.lock("JoinSet::poll_join_next").poll_join_next(cx)).await
 }
 
-async fn reap<E>(set: &Locked<JoinSet>, ledger: &Ledger<E>) {
-    poll_fn(|cx| {
-        loop {
-            let next = set.lock("JoinSet::poll_join_next").poll_join_next(cx);
-            match next {
-                Poll::Ready(Some(result)) => {
-                    if ledger.reaped(result) {
-                        return Poll::Ready(());
-                    }
-                }
-                // An empty set wakes this poll at the next spawn.
-                Poll::Ready(None) | Poll::Pending => return Poll::Pending,
-            }
-        }
-    })
-    .await
-}
-
-async fn stopped<E>(set: &Locked<JoinSet>, ledger: &Ledger<E>) {
-    let must_stop = async {
-        loop {
-            if ledger.lock().must_stop() {
-                return;
-            }
-            // Register before the second check so a concurrent failure wakes the wait.
-            let listener = ledger.on_stop.listen();
-            if ledger.lock().must_stop() {
-                return;
-            }
-            listener.await;
-        }
-    };
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "the scope stops reaping completed children when a failure is recorded"
-    )]
-    let () = tokio::select! {
-        biased;
-        () = must_stop => {},
-        () = reap(set, ledger) => {},
-    };
-}
-
 #[allow(
     clippy::expect_used,
     reason = "the scope owner does not check admission"
@@ -405,7 +362,7 @@ impl<E: Send + 'static> Tasks<E> {
             )]
             let () = tokio::select! {
                 biased;
-                () = stopped(&set, &ledger) => {},
+                () = Self::stopped(&set, &ledger) => {},
                 result = body(&mut tasks) => return tasks.join(result).await,
             };
             tasks.fail().await
@@ -472,7 +429,7 @@ impl<E: Send + 'static> Tasks<E> {
             let reason = tokio::select! {
                 biased;
                 reason = shutdown(&cancellation, deadline) => reason,
-                () = stopped(&set, &ledger) => return tasks.fail().await.map_err(ScopeError::Failed),
+                () = Self::stopped(&set, &ledger) => return tasks.fail().await.map_err(ScopeError::Failed),
                 result = body(&mut tasks) => return tasks.join_until(cancellation, deadline, result).await,
             };
             tasks.report_deadline(&reason);
@@ -546,7 +503,7 @@ impl<E: Send + 'static> Tasks<E> {
             let body = tokio::select! {
                 biased;
                 () = cancellation.cancelled() => None,
-                () = stopped(&set, &ledger) => return tasks.fail().await.map_err(ScopeError::Failed),
+                () = Self::stopped(&set, &ledger) => return tasks.fail().await.map_err(ScopeError::Failed),
                 result = body(&mut tasks) => Some(result),
             };
             let Some(body) = body else {
@@ -761,6 +718,45 @@ impl<E: Send + 'static> Tasks<E> {
             }
             self.outcome(body, reason)
         })
+    }
+
+    async fn stopped(set: &Locked<JoinSet>, ledger: &Ledger<E>) {
+        let must_stop = async {
+            loop {
+                if ledger.lock().must_stop() {
+                    return;
+                }
+                // Register before the second check so a concurrent failure wakes the wait.
+                let listener = ledger.on_stop.listen();
+                if ledger.lock().must_stop() {
+                    return;
+                }
+                listener.await;
+            }
+        };
+        let reap = poll_fn(|cx| {
+            loop {
+                let next = set.lock("JoinSet::poll_join_next").poll_join_next(cx);
+                match next {
+                    Poll::Ready(Some(result)) => {
+                        if ledger.reaped(result) {
+                            return Poll::Ready(());
+                        }
+                    }
+                    // An empty set wakes this poll at the next spawn.
+                    Poll::Ready(None) | Poll::Pending => return Poll::Pending,
+                }
+            }
+        });
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the scope stops reaping completed children when a failure is recorded"
+        )]
+        let () = tokio::select! {
+            biased;
+            () = must_stop => {},
+            () = reap => {},
+        };
     }
 
     async fn settle(&mut self, body_failed: bool) {
