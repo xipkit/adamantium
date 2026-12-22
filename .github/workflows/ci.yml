@@ -34,15 +34,22 @@ jobs:
       - run: cargo publish --locked --registry crates-io -p "${{ matrix.package }}" --all-features --dry-run
 
   rust:
+    name: rust (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
     continue-on-error: ${{ matrix.toolchain == 'beta' }}
     env:
       # Cargo 1.96 repeatedly hits HTTP/2 framing errors fetching the crates.io index.
-      CARGO_HTTP_MULTIPLEXING: ${{ matrix.toolchain == '1.96.0' && 'false' || 'true' }}
+      CARGO_HTTP_MULTIPLEXING: ${{ matrix.floor && 'false' || 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        toolchain: ['1.96.0', stable, beta]
+        include:
+          - toolchain: '1.96.0'
+            floor: true
+          - toolchain: stable
+            floor: false
+          - toolchain: beta
+            floor: false
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -52,13 +59,13 @@ jobs:
       - run: cargo fmt --all -- --check
         if: matrix.toolchain == 'stable'
       - run: cargo clippy --version
-        if: matrix.toolchain != '1.96.0'
+        if: ${{ !matrix.floor }}
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-        if: matrix.toolchain != '1.96.0'
+        if: ${{ !matrix.floor }}
       - run: cargo test --locked --workspace --all-features
       - run: cargo build --locked -p adamantium --no-default-features
       - run: cargo clippy --locked -p adamantium --all-targets --no-default-features -- -D warnings
-        if: matrix.toolchain != '1.96.0'
+        if: ${{ !matrix.floor }}
       - run: cargo test --locked -p adamantium --no-default-features
 
   wasi:
