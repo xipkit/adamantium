@@ -95,10 +95,12 @@ impl<T: Clone> Topic<T> {
     /// Waits until every subscriber has room. If the future is dropped
     /// while it waits, no subscriber receives the value. With no
     /// subscribers the value is dropped and the result is zero.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn send(&mut self, value: T) -> usize {
         deliver(&self.ready_subscribers().await, value)
     }
 
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     async fn ready_subscribers(&self) -> Vec<Sender<T>> {
         self.world
             .cooperative(async {
@@ -118,6 +120,7 @@ impl<T: Clone> Topic<T> {
     /// returns it. A request already present wins over subscribers that
     /// have room, and cancellation wins over an equally ready deadline.
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn send_until(
         &mut self,
         cancellation: &Cancellation,
@@ -219,4 +222,19 @@ impl<T> fmt::Debug for Subscriptions<T> {
             .field("capacity", &self.capacity)
             .finish_non_exhaustive()
     }
+}
+
+#[test]
+fn topic_futures_are_send_when_the_message_is_send() {
+    fn assert_send(_: impl Future + Send) {}
+
+    fn check<T: Clone + Send>(message: T) {
+        let mut topic = Topic::new(1);
+        assert_send(topic.ready_subscribers());
+        assert_send(topic.send(message.clone()));
+        #[cfg(feature = "tokio")]
+        assert_send(topic.send_until(&Cancellation::new(), None, message));
+    }
+
+    check(String::new());
 }

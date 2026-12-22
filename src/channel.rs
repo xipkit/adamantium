@@ -203,6 +203,7 @@ impl<T> Channel<T> {
 
     /// Sends a value, waiting while the channel is full. Hands the value
     /// back if the channel is closed.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn send(&self, value: T) -> Result<(), Closed<T>> {
         self.sender.send(value).await
     }
@@ -217,6 +218,7 @@ impl<T> Channel<T> {
     /// `cancellation` is requested or `deadline` passes. Every failure hands
     /// the value back. See [`Sender::send_until`].
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn send_until(
         &self,
         cancellation: &Cancellation,
@@ -228,6 +230,7 @@ impl<T> Channel<T> {
 
     /// Receives the next value, waiting while the channel is empty. Returns
     /// `None` once the channel is closed and drained.
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive(&self) -> Option<T> {
         self.receiver.receive().await
     }
@@ -249,6 +252,7 @@ impl<T> Channel<T> {
     /// `cancellation` is requested or `deadline` passes. See
     /// [`Receiver::receive_until`].
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive_until(
         &self,
         cancellation: &Cancellation,
@@ -260,6 +264,7 @@ impl<T> Channel<T> {
     /// Appends up to `max` values to `batch`, waiting at most `linger` after
     /// the first value. See [`Receiver::receive_batch_until`].
     #[cfg(feature = "tokio")]
+    #[allow(clippy::future_not_send, reason = "Send follows T (Clippy 1.102 bug)")]
     pub async fn receive_batch_until<'a>(
         &self,
         cancellation: &Cancellation,
