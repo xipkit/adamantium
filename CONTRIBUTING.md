@@ -52,10 +52,13 @@ Prepare each release in a pull request:
    `cli/CHANGELOG.md` is a symlink to it, which
    [Cargo packages as a regular file](https://doc.rust-lang.org/cargo/commands/cargo-package.html#description).
 5. After the release pull request merges, push the matching `v<version>` tag and
-   send Mauricio the publish workflow run link. Each tag waits for its own
-   `crates-io` approval. If you create a GitHub release after publishing
-   succeeds, use that version's changelog entry as its release notes, including
-   any link definitions it uses.
+   send Mauricio the publish workflow run link. The workflow's `assets` job
+   creates and publishes the GitHub release for the tag before either crate is
+   published, with generated notes and both native deep-lint libraries attached.
+   To use that version's changelog entry as the release notes, including any
+   link definitions it uses, edit the release the run created rather than
+   creating another one. The `crates-io` approval gates only the `publish`
+   job, so the release is public before it is approved.
 
 Pull requests run `cargo publish --dry-run` for each crate to verify that its
 archive builds independently of this checkout. To inspect the archives locally:
@@ -68,13 +71,26 @@ cargo publish --locked --registry crates-io -p cargo-adamantium --dry-run
 ```
 
 Pushing a tag named `v` followed by the workspace version, such as `v0.1.0`,
-starts the [publish workflow](.github/workflows/publish.yml). It checks the tag
-against both crate versions, requires its commit to have been merged into
-`main`, runs the Rust tests and Clippy, and verifies both archives before
-publishing. Verification and publishing both check out the triggering commit
-SHA, so moving the tag cannot change the source between jobs. Each crate
-publishes in its own job so a failed upload can be retried without uploading
-the other crate again.
+starts the [publish workflow](.github/workflows/publish.yml), which runs its
+jobs in this order:
+
+1. `verify` checks the tag against both crate versions, requires its commit to
+   have been merged into `main`, runs the Rust tests and Clippy, and dry-runs
+   both archives.
+2. `libraries` calls [deep-libraries.yml](.github/workflows/deep-libraries.yml)
+   to build and stage the native deep-lint libraries and their release pins for
+   Linux x86_64 and macOS arm64.
+3. `assets` creates or updates the GitHub release for the tag, attaches both
+   libraries, and checks the public downloads against the built files.
+4. `publish` runs once per crate. Before publishing `cargo-adamantium`, it
+   packages the verified pins (`cli/src/deep/{linux-x86_64,darwin-arm64}.json`)
+   into the CLI.
+
+The jobs that check out code all use the triggering commit SHA, and `assets`
+and `publish` take the libraries and pins as downloaded artifacts, so moving
+the tag cannot change the source between jobs. Each crate publishes in its own
+matrix job so a failed upload can be retried without uploading the other crate
+again.
 
 The publish jobs use crates.io [Trusted Publishing](https://crates.io/docs/trusted-publishing):
 each job exchanges a GitHub OIDC identity for a crates.io token that lasts for
