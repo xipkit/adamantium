@@ -152,11 +152,7 @@ runs:
         if [[ -n "$ADAMANTIUM_BASELINE" ]]; then
           args+=(--baseline "$ADAMANTIUM_BASELINE")
         fi
-        case "$ADAMANTIUM_STRICT" in
-          true) args+=(--strict) ;;
-          false|'') ;;
-          *) echo 'strict must be true or false' >&2; exit 1 ;;
-        esac
+        if [[ "$ADAMANTIUM_STRICT" == true ]]; then args+=(--strict); fi
         if [[ "$ADAMANTIUM_SARIF" == true ]]; then
           args+=(--format sarif)
         fi
