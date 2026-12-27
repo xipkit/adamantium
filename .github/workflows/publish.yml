@@ -62,6 +62,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      DEEP_ASSETS: adamantium-lints-linux-x86_64.so adamantium-lints-darwin-arm64.dylib
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -74,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          assets=(adamantium-lints-linux-x86_64.so adamantium-lints-darwin-arm64.dylib)
+          read -r -a assets <<< "$DEEP_ASSETS"
           if existing=$(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name'); then
             for asset in "${assets[@]}"; do
               if ! grep -Fqx "$asset" <<< "$existing"; then
@@ -93,7 +95,8 @@ jobs:
       - name: Verify the public downloads against the build outputs
         working-directory: deep
         run: |
-          for asset in adamantium-lints-linux-x86_64.so adamantium-lints-darwin-arm64.dylib; do
+          read -r -a assets <<< "$DEEP_ASSETS"
+          for asset in "${assets[@]}"; do
             curl --fail --location --proto '=https' --retry 3 --retry-all-errors \
               "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$asset" -o "$RUNNER_TEMP/public-asset"
             cmp "$asset" "$RUNNER_TEMP/public-asset"
