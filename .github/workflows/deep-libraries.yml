@@ -29,16 +29,8 @@ jobs:
           components: clippy
       - name: Build and stage the native library
         run: |
-          channel=$(sed -n \
-            -e 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' \
-            -e "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*'\([^']*\)'[[:space:]]*\(#.*\)\{0,1\}$/\1/p" \
-            lints/rust-toolchain.toml)
-          case "$channel" in
-            ""|-*|*[[:space:]]*)
-              printf '%s\n' "error: could not read toolchain channel from lints/rust-toolchain.toml" >&2
-              exit 1
-              ;;
-          esac
+          channel=$(./lints/toolchain.sh channel)
+          components=$(./lints/toolchain.sh components)
           dylint=$(sed -n \
             -e 's/^[[:space:]]*dylint_linting[[:space:]]*=[[:space:]]*"=\([^"]*\)"[[:space:]]*\(#.*\)\{0,1\}$/\1/p' \
             -e "s/^[[:space:]]*dylint_linting[[:space:]]*=[[:space:]]*'=\([^']*\)'[[:space:]]*\(#.*\)\{0,1\}$/\1/p" \
@@ -47,7 +39,7 @@ jobs:
             printf '%s\n' "error: expected an exact dylint_linting pin (=X.Y.Z) in lints/Cargo.toml" >&2
             exit 1
           fi
-          rustup toolchain install "$channel" --profile minimal --component rustc-dev,llvm-tools-preview,rustfmt
+          rustup toolchain install "$channel" --profile minimal --component "$components"
           cargo install --locked --version "$dylint" cargo-dylint dylint-link
           ./lints/build.sh
           cargo "+$channel" fmt --manifest-path lints/Cargo.toml -- --check
