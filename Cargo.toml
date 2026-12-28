@@ -1,28 +1,5 @@
 [workspace]
 members = ["cli"]
-exclude = [
-    "lints",
-    "lints/fixtures",
-    "cli/tests/fixtures/violations",
-    "cli/tests/fixtures/clean",
-    "cli/tests/fixtures/workspace",
-    "cli/tests/fixtures/skips",
-    "cli/tests/fixtures/runtime",
-    "cli/tests/fixtures/spawns",
-    "cli/tests/fixtures/unstable",
-    "cli/tests/fixtures/paths",
-    "cli/tests/fixtures/indexing",
-    "cli/tests/fixtures/channels",
-    "cli/tests/fixtures/strict",
-    "cli/tests/fixtures/time",
-    "cli/tests/fixtures/random",
-    "cli/tests/fixtures/deps",
-    "cli/tests/fixtures/sync",
-    "cli/tests/fixtures/state",
-    "cli/tests/fixtures/cancellation",
-    "cli/tests/fixtures/select",
-    "cli/tests/fixtures/macros",
-]
 
 [workspace.package]
 version = "0.5.0"
