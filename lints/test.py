@@ -29,22 +29,85 @@ rules = {
 
 
 def read_pin(filename: str, key: str) -> str:
-    """Read a quoted assignment in the format used by the native build scripts."""
+    """Read a quoted assignment in the format used by the native workflow."""
     pattern = rf"""^\s*{key}\s*=\s*(["'])([^"']+)\1\s*(?:#.*)?$"""
     matches = re.findall(pattern, (lints / filename).read_text(), re.MULTILINE)
     assert len(matches) == 1, f"expected one {key} pin in lints/{filename}"
     return matches[0][1]
 
 
+def read_toolchain(field: str, path: Path | None = None) -> str:
+    """Read a setting from lints/rust-toolchain.toml via the shared shell parser."""
+    command = [str(lints / "toolchain.sh"), field]
+    if path is not None:
+        command.append(str(path))
+    return subprocess.check_output(command, text=True).strip()
+
+
+def check_toolchain_reader() -> None:
+    """Verify the shared shell parser handles valid forms and fails closed on invalid input."""
+    tool = str(lints / "toolchain.sh")
+
+    def run(field: str, path: Path) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([tool, field, str(path)], check=False, capture_output=True, text=True)
+
+    with tempfile.TemporaryDirectory(prefix="adamantium-toolchain-") as temporary:
+        root = Path(temporary)
+        valid = root / "valid.toml"
+        valid.write_text(
+            "[toolchain]\n"
+            "  channel = 'nightly-2026-08-20' # comment\n"
+            "components = ['rustc-dev', \"llvm-tools-preview\", \"rustfmt\",] # [note]\n"
+        )
+        no_newline = root / "no-newline.toml"
+        no_newline.write_text(
+            '[toolchain]\nchannel = "nightly-2026-08-20"\ncomponents = ["rustc-dev"]'
+        )
+        for sample, expected_components in (
+            (valid, "rustc-dev,llvm-tools-preview,rustfmt"),
+            (no_newline, "rustc-dev"),
+        ):
+            for field, expected in (("channel", "nightly-2026-08-20"), ("components", expected_components)):
+                result = run(field, sample)
+                assert result.returncode == 0 and result.stdout.strip() == expected, result
+
+        invalid_cases = (
+            ("channel", "[toolchain]\n"),
+            ("channel", 'channel = ""\n'),
+            ("channel", 'channel = "-nightly"\n'),
+            ("channel", 'channel = "nightly 2026"\n'),
+            ("channel", 'channel = "nightly-2026-08-20"\nchannel = ""\n'),
+            ("channel", 'channel = "nightly-1"\nchannel = "nightly-2"\n'),
+            ("components", "[toolchain]\n"),
+            ("components", "components = []\n"),
+            ("components", 'components = ["rustc-dev", ,]\n'),
+            ("components", 'components = ["rustc-dev" "rustfmt"]\n'),
+            ("components", 'components = ["-bad"]\n'),
+            ("components", 'components = ["rustc dev"]\n'),
+            ("components", "components = ['rustc-dev\"]\n"),
+            ("components", 'components = ["a"]\ncomponents = ["b"]\n'),
+        )
+        for index, (field, content) in enumerate(invalid_cases):
+            sample = root / f"invalid-{index}.toml"
+            sample.write_text(content)
+            result = run(field, sample)
+            assert result.returncode != 0 and not result.stdout, (field, content, result)
+
+        assert run("channel", root / "missing.toml").returncode != 0
+        assert subprocess.run([tool, "unknown", str(valid)], check=False, capture_output=True).returncode != 0
+
+
 def check_readme_pins() -> None:
     """Check the setup instructions and library filenames against the build pins."""
-    channel = read_pin("rust-toolchain.toml", "channel")
+    channel = read_toolchain("channel")
+    components = read_toolchain("components")
     version = re.fullmatch(r"=(\d+\.\d+\.\d+)", read_pin("Cargo.toml", "dylint_linting"))
     assert version, "expected an exact Dylint pin in lints/Cargo.toml"
     dylint = version[1]
     readme = (lints / "README.md").read_text()
     for name, pattern, pin in (
         ("rustup", r"\brustup toolchain install\s+(\S+)", channel),
+        ("components", r"--component\s+(\S+)", components),
         ("toolchain", r"\b(nightly-\d+-\d+-\d+)\b", channel),
         ("cargo-dylint", r"\bcargo-dylint\s+(\d[\w.+-]*\b)", dylint),
         ("cargo install", r"--version\s+(\S+)\s+cargo-dylint\b", dylint),
@@ -86,6 +149,7 @@ def marked(root, extra=False, member=True, targets=True):
     return sorted(expected)
 
 
+check_toolchain_reader()
 check_readme_pins()
 
 # Use copies: compile-error and skip-list cases must not mutate checked-in fixtures.
