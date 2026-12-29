@@ -12,10 +12,14 @@ use std::{
     time::Duration,
 };
 
+#[cfg(not(target_os = "wasi"))]
+use adamantium::blocking;
 use adamantium::time::sleep;
-use adamantium::{Cancellation, Reply, Tasks, blocking, concurrently, first_ok};
+use adamantium::{Cancellation, Reply, Tasks, concurrently, first_ok};
 use support::timeout;
-use tokio::sync::{Barrier, Semaphore};
+#[cfg(not(target_os = "wasi"))]
+use tokio::sync::Barrier;
+use tokio::sync::Semaphore;
 
 const HUNG: Duration = Duration::from_secs(30);
 

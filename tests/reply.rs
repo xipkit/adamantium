@@ -1,5 +1,7 @@
 #[cfg(feature = "tokio")]
-use adamantium::{Cancellation, Channel, ReceiveError, Tasks, time};
+use adamantium::{Cancellation, ReceiveError, time};
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
+use adamantium::{Channel, Tasks};
 use adamantium::{Closed, Reply, ReplyReceiver, TryReceiveError};
 #[cfg(feature = "tokio")]
 use std::time::Duration;

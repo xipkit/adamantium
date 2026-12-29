@@ -1,7 +1,7 @@
-#[cfg(feature = "tokio")]
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
 mod support;
 
-#[cfg(feature = "tokio")]
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
 use adamantium::{Actor, Tasks};
 use adamantium::{Channel, Closed, Reply, Sender, TryReceiveError, TrySendError};
 use std::{

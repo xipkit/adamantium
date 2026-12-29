@@ -1,6 +1,8 @@
 #![cfg(feature = "tokio")]
 
-use adamantium::{Cancellation, Channel, ReceiveError, SendError, Tasks, time};
+#[cfg(not(target_os = "wasi"))]
+use adamantium::Tasks;
+use adamantium::{Cancellation, Channel, ReceiveError, SendError, time};
 use std::{
     future::Future,
     pin::{Pin, pin},

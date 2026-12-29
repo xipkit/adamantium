@@ -1,5 +1,5 @@
 use adamantium::Actor;
-#[cfg(feature = "tokio")]
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
 use adamantium::Tasks;
 use std::sync::{
     Arc,
