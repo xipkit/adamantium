@@ -4,19 +4,20 @@
     reason = "synchronous test subscriber state; locks never cross awaits"
 )]
 
+#[cfg(not(target_os = "wasi"))]
+use std::task::Poll;
 use std::{
     collections::BTreeMap,
     fmt,
     pin::Pin,
     sync::{Arc, Mutex},
-    task::Poll,
     thread::ThreadId,
     time::Duration,
 };
 
-use adamantium::{
-    Actor, AsyncActor, Backoff, Cancellation, Reply, Restarts, ScopeError, Tasks, time,
-};
+use adamantium::{Actor, AsyncActor, Reply, Restarts, Tasks};
+#[cfg(not(target_os = "wasi"))]
+use adamantium::{Backoff, Cancellation, ScopeError, time};
 use tracing::{
     Event, Subscriber,
     field::{Field, Visit},
@@ -80,6 +81,7 @@ impl<S: Subscriber + for<'a> LookupSpan<'a>> Layer<S> for Capture {
     }
 }
 
+#[cfg(not(target_os = "wasi"))]
 async fn begin<F: Future + Send>(mut future: Pin<&mut F>) {
     std::future::poll_fn(|cx| {
         assert!(future.as_mut().poll(cx).is_pending());
@@ -88,6 +90,7 @@ async fn begin<F: Future + Send>(mut future: Pin<&mut F>) {
     .await;
 }
 
+#[cfg(not(target_os = "wasi"))]
 async fn forever() -> Result<(), &'static str> {
     std::future::pending().await
 }

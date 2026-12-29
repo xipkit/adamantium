@@ -1,8 +1,10 @@
-#[cfg(feature = "tokio")]
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
 mod support;
 
+#[cfg(all(feature = "tokio", not(target_os = "wasi")))]
+use adamantium::Tasks;
 #[cfg(feature = "tokio")]
-use adamantium::{Cancellation, FeedError, Tasks, time};
+use adamantium::{Cancellation, FeedError, time};
 use adamantium::{Closed, Ended, Fanout, Feed, Sent};
 #[cfg(feature = "tokio")]
 use std::time::Duration;
