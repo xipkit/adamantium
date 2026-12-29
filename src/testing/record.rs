@@ -178,3 +178,238 @@ fn invalid_replay(message: impl fmt::Display) -> io::Error {
         format!("invalid adamantium::testing replay: {message}"),
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strip_comment(line: &str) -> &str {
+        let mut quote = None;
+        let mut escaped = false;
+        for (index, ch) in line.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match quote {
+                Some('"') if ch == '\\' => escaped = true,
+                Some(open) if ch == open => quote = None,
+                Some(_) => {}
+                None if ch == '"' || ch == '\'' => quote = Some(ch),
+                None if ch == '#' => return line.get(..index).unwrap_or(line),
+                None => {}
+            }
+        }
+        line
+    }
+
+    fn parse_toml_string(value: &str) -> Option<&str> {
+        let value = value.trim();
+        value
+            .strip_prefix('"')
+            .and_then(|rest| rest.strip_suffix('"'))
+            .or_else(|| {
+                value
+                    .strip_prefix('\'')
+                    .and_then(|rest| rest.strip_suffix('\''))
+            })
+    }
+
+    fn inline_table_version(value: &str) -> Option<&str> {
+        let body = value.trim().strip_prefix('{')?.strip_suffix('}')?;
+        let mut quote = None;
+        let mut escaped = false;
+        let mut depth = 0usize;
+        let mut start = 0usize;
+        let mut entries = Vec::new();
+
+        for (index, ch) in body.char_indices() {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            match quote {
+                Some('"') if ch == '\\' => escaped = true,
+                Some(open) if ch == open => quote = None,
+                Some(_) => {}
+                None if ch == '"' || ch == '\'' => quote = Some(ch),
+                None if ch == '[' || ch == '{' => depth = depth.saturating_add(1),
+                None if ch == ']' || ch == '}' => depth = depth.saturating_sub(1),
+                None if ch == ',' && depth == 0 => {
+                    entries.push(body.get(start..index)?);
+                    start = index.saturating_add(1);
+                }
+                None => {}
+            }
+        }
+        entries.push(body.get(start..)?);
+
+        for entry in entries {
+            if let Some((key, val)) = entry.split_once('=')
+                && key.trim() == "version"
+            {
+                return parse_toml_string(val);
+            }
+        }
+        None
+    }
+
+    fn pinned_dependency_version<'a>(
+        manifest: &'a str,
+        crate_name: &str,
+    ) -> Result<&'a str, String> {
+        let mut section = "";
+        let mut found = None;
+
+        for raw_line in manifest.lines() {
+            let line = strip_comment(raw_line).trim();
+            if line.is_empty() {
+                continue;
+            }
+            if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = header.trim();
+                continue;
+            }
+
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+
+            let version = if section == "dependencies" {
+                if key == crate_name {
+                    parse_toml_string(value).or_else(|| inline_table_version(value))
+                } else if key
+                    .strip_prefix(crate_name)
+                    .and_then(|rest| rest.trim_start().strip_prefix('.'))
+                    .is_some_and(|field| field.trim() == "version")
+                {
+                    parse_toml_string(value)
+                } else {
+                    None
+                }
+            } else if section
+                .strip_prefix("dependencies")
+                .and_then(|rest| rest.trim_start().strip_prefix('.'))
+                .is_some_and(|sub| {
+                    let sub = sub.trim();
+                    parse_toml_string(sub).unwrap_or(sub) == crate_name
+                })
+                && key == "version"
+            {
+                parse_toml_string(value)
+            } else {
+                None
+            };
+
+            if let Some(version) = version
+                && found.replace(version).is_some()
+            {
+                return Err(format!(
+                    "multiple [dependencies] versions found for `{crate_name}`"
+                ));
+            }
+        }
+
+        let raw = found.ok_or_else(|| format!("missing `{crate_name}` in [dependencies]"))?;
+        raw.strip_prefix('=').ok_or_else(|| {
+            format!("`{crate_name}` must be pinned with `=` in Cargo.toml, found {raw:?}")
+        })
+    }
+
+    fn engine_from_manifest(manifest: &str) -> Result<String, String> {
+        let shuttle = pinned_dependency_version(manifest, "shuttle")?;
+        let engine = pinned_dependency_version(manifest, "shuttle-engine")?;
+        let std = pinned_dependency_version(manifest, "shuttle-std")?;
+        let schedulers = pinned_dependency_version(manifest, "shuttle-schedulers")?;
+        Ok(format!(
+            "shuttle={shuttle};engine={engine};std={std};schedulers={schedulers}"
+        ))
+    }
+
+    #[test]
+    fn engine_matches_cargo_toml_pins() -> Result<(), String> {
+        let manifest = include_str!("../../Cargo.toml");
+        let expected = engine_from_manifest(manifest)?;
+        assert_eq!(
+            ENGINE, expected,
+            "src/testing/record.rs ENGINE must match the Shuttle pins in Cargo.toml"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn testing_guide_sample_replay_matches_engine() -> Result<(), String> {
+        let guide = include_str!("../../docs/testing.md");
+        let mut checked = 0usize;
+        for (line_number, line) in guide.lines().enumerate() {
+            let Some(rest) = line.strip_prefix("adamantium::testing ") else {
+                continue;
+            };
+            let Some((_, json)) = rest.split_once(": ") else {
+                continue;
+            };
+            if !json.starts_with('{') {
+                continue;
+            }
+            let line_no = line_number.saturating_add(1);
+            let replay: Replay = serde_json::from_str(json).map_err(|error| {
+                format!("docs/testing.md:{line_no} sample replay failed to parse: {error}")
+            })?;
+            assert_eq!(
+                replay.engine(),
+                ENGINE,
+                "docs/testing.md:{line_no} sample replay engine must match src/testing/record.rs ENGINE"
+            );
+            replay.validate().map_err(|error| {
+                format!("docs/testing.md:{line_no} sample replay failed validation: {error}")
+            })?;
+            checked = checked.saturating_add(1);
+        }
+        assert!(
+            checked > 0,
+            "docs/testing.md has no sample `adamantium::testing` replay JSON line to check"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn engine_parser_handles_manifest_forms_and_rejects_unpinned_versions() -> Result<(), String> {
+        let packaged = r#"
+[dev-dependencies]
+shuttle = "=9.9.9"
+
+[dependencies]
+shuttle = { optional = true, features = ["a", "b"], version = "=1.2.3" } # inline comment
+shuttle-engine = "=4.5.6"
+shuttle-std.version = "=7.8.9"
+
+[dependencies.shuttle-schedulers]
+optional = true
+version = "=0.1.2"
+"#;
+        assert_eq!(
+            engine_from_manifest(packaged)?,
+            "shuttle=1.2.3;engine=4.5.6;std=7.8.9;schedulers=0.1.2"
+        );
+
+        let unpinned = r#"
+[dependencies]
+shuttle = { version = "0.9.10", optional = true }
+shuttle-engine = { version = "=0.1.8", optional = true }
+shuttle-std = { version = "=0.1.5", optional = true }
+shuttle-schedulers = { version = "=0.1.1", optional = true }
+"#;
+        let error = engine_from_manifest(unpinned).unwrap_err();
+        assert!(error.contains("pinned with `=`"), "{error}");
+
+        let missing = r#"
+[dependencies]
+shuttle = "=0.9.10"
+"#;
+        let error = engine_from_manifest(missing).unwrap_err();
+        assert!(error.contains("missing `shuttle-engine`"), "{error}");
+        Ok(())
+    }
+}
