@@ -238,7 +238,7 @@ where
     };
     let mut engine = shuttle::Config::default();
     // Nested scope/select/cleanup polls exceed Shuttle's 60 KiB default in
-    // Rust 1.88 debug builds. Match an ordinary worker's 2 MiB stack budget.
+    // debug builds. Match an ordinary worker's 2 MiB stack budget.
     engine.stack_size = 2 * 1024 * 1024;
     engine.max_steps = shuttle::MaxSteps::FailAfter(max_steps);
     engine.failure_persistence = shuttle::FailurePersistence::None;
