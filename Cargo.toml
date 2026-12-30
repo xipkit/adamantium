@@ -63,6 +63,7 @@ include = [
     "tests/**",
     "examples/**",
     "benches/**/*.rs",
+    ".github/workflows/ci.yml",
     "docs/migrating.md",
     "docs/testing.md",
     "CHANGELOG.md",

@@ -203,7 +203,7 @@ mod tests {
         line
     }
 
-    fn parse_toml_string(value: &str) -> Option<&str> {
+    fn quoted_string(value: &str) -> Option<&str> {
         let value = value.trim();
         value
             .strip_prefix('"')
@@ -248,44 +248,40 @@ mod tests {
             if let Some((key, val)) = entry.split_once('=')
                 && key.trim() == "version"
             {
-                return parse_toml_string(val);
+                return quoted_string(val);
             }
         }
         None
+    }
+
+    fn manifest_entries(manifest: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+        let mut section = "";
+        manifest.lines().filter_map(move |raw_line| {
+            let line = strip_comment(raw_line).trim();
+            if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = header.trim();
+                return None;
+            }
+            let (key, value) = line.split_once('=')?;
+            Some((section, key.trim(), value.trim()))
+        })
     }
 
     fn pinned_dependency_version<'a>(
         manifest: &'a str,
         crate_name: &str,
     ) -> Result<&'a str, String> {
-        let mut section = "";
         let mut found = None;
-
-        for raw_line in manifest.lines() {
-            let line = strip_comment(raw_line).trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-                section = header.trim();
-                continue;
-            }
-
-            let Some((key, value)) = line.split_once('=') else {
-                continue;
-            };
-            let key = key.trim();
-            let value = value.trim();
-
+        for (section, key, value) in manifest_entries(manifest) {
             let version = if section == "dependencies" {
                 if key == crate_name {
-                    parse_toml_string(value).or_else(|| inline_table_version(value))
+                    quoted_string(value).or_else(|| inline_table_version(value))
                 } else if key
                     .strip_prefix(crate_name)
                     .and_then(|rest| rest.trim_start().strip_prefix('.'))
                     .is_some_and(|field| field.trim() == "version")
                 {
-                    parse_toml_string(value)
+                    quoted_string(value)
                 } else {
                     None
                 }
@@ -294,11 +290,11 @@ mod tests {
                 .and_then(|rest| rest.trim_start().strip_prefix('.'))
                 .is_some_and(|sub| {
                     let sub = sub.trim();
-                    parse_toml_string(sub).unwrap_or(sub) == crate_name
+                    quoted_string(sub).unwrap_or(sub) == crate_name
                 })
                 && key == "version"
             {
-                parse_toml_string(value)
+                quoted_string(value)
             } else {
                 None
             };
@@ -335,6 +331,81 @@ mod tests {
         assert_eq!(
             ENGINE, expected,
             "src/testing/record.rs ENGINE must match the Shuttle pins in Cargo.toml"
+        );
+        Ok(())
+    }
+
+    fn matrix_field<'a>(row: &[&'a str], key: &str) -> Option<&'a str> {
+        row.iter().find_map(|line| {
+            let line = line
+                .strip_prefix("- ")
+                .or_else(|| line.strip_prefix("  "))?;
+            let (name, value) = line.split_once(':')?;
+            (name.trim_end() == key).then(|| value.trim())
+        })
+    }
+
+    fn ci_floor_toolchain(workflow: &str) -> Result<&str, String> {
+        let mut block: Vec<_> = workflow
+            .lines()
+            .map(|line| strip_comment(line).trim_end())
+            .filter(|line| !line.is_empty())
+            .collect();
+        // Descend one two-space block at a time so another job can't supply the floor.
+        for key in ["jobs:", "rust:", "strategy:", "matrix:", "include:"] {
+            let mut lines = block.into_iter();
+            if !lines.any(|line| line == key) {
+                return Err(format!("ci.yml Rust matrix is missing `{key}`"));
+            }
+            block = lines.map_while(|line| line.strip_prefix("  ")).collect();
+        }
+
+        let mut floors = block
+            .chunk_by(|_, line| !line.starts_with("- "))
+            .filter(|row| matrix_field(row, "floor") == Some("true"));
+        let row = floors
+            .next()
+            .ok_or("ci.yml Rust matrix has no `floor: true` row")?;
+        if floors.next().is_some() {
+            return Err("ci.yml Rust matrix has multiple `floor: true` rows".into());
+        }
+        let value = matrix_field(row, "toolchain").ok_or("ci.yml floor row has no toolchain")?;
+        Ok(quoted_string(value).unwrap_or(value))
+    }
+
+    fn major_minor(version: &str) -> Result<(u32, u32), String> {
+        let parts = version
+            .split('.')
+            .map(str::parse)
+            .collect::<Result<Vec<u32>, _>>();
+        match parts.as_deref() {
+            Ok([major, minor] | [major, minor, _]) => Ok((*major, *minor)),
+            _ => Err(format!("expected a pinned Rust version, found {version:?}")),
+        }
+    }
+
+    #[test]
+    fn readme_and_ci_floor_match_rust_version() -> Result<(), String> {
+        // Cargo moves inherited workspace fields into [package] when packaging the crate.
+        let version = manifest_entries(include_str!("../../Cargo.toml"))
+            .find_map(|entry| match entry {
+                ("workspace.package" | "package", "rust-version", value) => quoted_string(value),
+                _ => None,
+            })
+            .ok_or("missing rust-version in Cargo.toml")?;
+        let requirement = format!("Adamantium requires Rust {version} or later.");
+        assert!(
+            include_str!("../../README.md")
+                .lines()
+                .any(|line| line.trim() == requirement),
+            "README.md must state `{requirement}` to match Cargo.toml"
+        );
+
+        let toolchain = ci_floor_toolchain(include_str!("../../.github/workflows/ci.yml"))?;
+        assert_eq!(
+            major_minor(toolchain)?,
+            major_minor(version)?,
+            "ci.yml floor toolchain {toolchain} must match Cargo.toml rust-version {version}"
         );
         Ok(())
     }
