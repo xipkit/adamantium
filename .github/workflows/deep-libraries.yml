@@ -16,6 +16,7 @@ jobs:
           - platform: darwin-arm64
             runner: macos-15
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     env:
       PLATFORM: ${{ matrix.platform }}
       CARGO_TARGET_DIR: ${{ github.workspace }}/target

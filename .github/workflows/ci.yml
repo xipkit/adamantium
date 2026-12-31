@@ -16,6 +16,7 @@ concurrency:
 jobs:
   semver:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: obi1kenobi/cargo-semver-checks-action@v2
@@ -24,6 +25,7 @@ jobs:
 
   packages:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +38,7 @@ jobs:
   rust:
     name: rust (${{ matrix.toolchain }})
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     continue-on-error: ${{ matrix.toolchain == 'beta' }}
     env:
       # Cargo 1.96 repeatedly hits HTTP/2 framing errors fetching the crates.io index.
@@ -70,6 +73,7 @@ jobs:
 
   wasi:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime run
       WASMTIME_VERSION: '48.0.2'
@@ -97,6 +101,7 @@ jobs:
 
   style:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -111,6 +116,7 @@ jobs:
     needs: native-lints
     if: ${{ always() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Require both native lint builds to pass
         env:
