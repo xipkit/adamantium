@@ -118,6 +118,11 @@ tokio = { version = "1.47", features = ["io-util", "macros", "rt", "sync", "time
 name = "cow"
 harness = false
 
+[[bench]]
+name = "channel"
+harness = false
+required-features = ["tokio"]
+
 [[example]]
 name = "streaming"
 required-features = ["tokio"]
@@ -143,8 +148,3 @@ overflow-checks = true
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "channel"
-harness = false
-required-features = ["tokio"]
