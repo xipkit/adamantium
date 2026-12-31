@@ -42,6 +42,7 @@ affected crate when a change applies to only one of them.
 Prepare each release in a pull request:
 
 1. Bump `[workspace.package].version` and update the lockfiles to match.
+   Update the GitHub Action versions in `docs/cli.md` and the error example in `action.yml`.
 2. Move the `Unreleased` entries into a section for the new version with its
    release date (`YYYY-MM-DD`), newest release first. Keep an empty `Unreleased`
    section for future changes.

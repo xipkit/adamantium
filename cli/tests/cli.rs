@@ -513,6 +513,32 @@ fn check_applies_the_selected_sync_rules() {
     }
 }
 
+#[test]
+fn github_action_examples_match_the_cli_version() {
+    let version = env!("CARGO_PKG_VERSION");
+    let guide = fs::read_to_string(repository_root().join("docs/cli.md")).unwrap();
+    let tag = format!("- uses: xipkit/adamantium@v{version}");
+    assert!(
+        guide
+            .lines()
+            .any(|line| line.split('#').next().unwrap().trim() == tag),
+        "update the Action tag in docs/cli.md to {tag}"
+    );
+    let input = format!("version: '{version}'");
+    assert!(
+        guide.lines().any(|line| line.trim() == input),
+        "update the Action input in docs/cli.md to {input}"
+    );
+
+    let action = fs::read_to_string(repository_root().join("action.yml")).unwrap();
+    assert!(
+        action.contains(&format!(
+            "version must be an exact crates.io release, such as {version}'"
+        )),
+        "update the version error example in action.yml to {version}"
+    );
+}
+
 const CRYPTOGRAPHIC_RANDOMNESS_GUIDANCE: &str =
     "Keep cryptographic randomness for keys and tokens at an input boundary.";
 
