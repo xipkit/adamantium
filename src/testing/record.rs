@@ -380,8 +380,153 @@ mod tests {
             .collect::<Result<Vec<u32>, _>>();
         match parts.as_deref() {
             Ok([major, minor] | [major, minor, _]) => Ok((*major, *minor)),
-            _ => Err(format!("expected a pinned Rust version, found {version:?}")),
+            _ => Err(format!(
+                "expected a major.minor[.patch] version, found {version:?}"
+            )),
         }
+    }
+
+    fn workspace_version(manifest: &str) -> Result<&str, String> {
+        // Cargo moves inherited workspace fields into [package] when packaging the crate.
+        manifest_entries(manifest)
+            .find_map(|entry| match entry {
+                ("workspace.package" | "package", "version", value) => quoted_string(value),
+                _ => None,
+            })
+            .ok_or_else(|| "missing version in Cargo.toml".into())
+    }
+
+    fn fence_delimiter(line: &str) -> Option<(u8, usize, &str)> {
+        let trimmed = line.trim_start();
+        let marker = *trimmed.as_bytes().first()?;
+        if marker != b'`' && marker != b'~' {
+            return None;
+        }
+        let count = trimmed.bytes().take_while(|&b| b == marker).count();
+        (count >= 3).then(|| (marker, count, trimmed.get(count..).unwrap_or("")))
+    }
+
+    fn is_dependency_section(section: &str) -> bool {
+        section.is_empty()
+            || matches!(
+                section,
+                "dependencies"
+                    | "dev-dependencies"
+                    | "build-dependencies"
+                    | "workspace.dependencies"
+            )
+            || section.ends_with(".dependencies")
+            || section.ends_with(".dev-dependencies")
+            || section.ends_with(".build-dependencies")
+    }
+
+    fn is_dependency_subtable(section: &str, crate_name: &str) -> bool {
+        section.rsplit_once('.').is_some_and(|(parent, sub)| {
+            let parent = parent.trim_end();
+            let sub = sub.trim();
+            !parent.is_empty()
+                && is_dependency_section(parent)
+                && quoted_string(sub).unwrap_or(sub) == crate_name
+        })
+    }
+
+    fn check_testing_guide_versions(guide: &str, expected: &str) -> Result<usize, String> {
+        let mut fence: Option<(u8, usize)> = None;
+        let mut in_toml = false;
+        let mut section = "";
+        let mut checked = 0usize;
+
+        for (line_number, raw_line) in guide.lines().enumerate() {
+            if let Some((marker, count, rest)) = fence_delimiter(raw_line) {
+                match fence {
+                    Some((open_marker, open_count))
+                        if marker == open_marker
+                            && count >= open_count
+                            && rest.trim().is_empty() =>
+                    {
+                        fence = None;
+                        in_toml = false;
+                        section = "";
+                        continue;
+                    }
+                    None if marker != b'`' || !rest.contains('`') => {
+                        fence = Some((marker, count));
+                        in_toml = rest
+                            .trim_start()
+                            .split(|ch: char| ch.is_whitespace() || ch == ',')
+                            .next()
+                            .is_some_and(|lang| lang.eq_ignore_ascii_case("toml"));
+                        section = "";
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            if !in_toml {
+                continue;
+            }
+
+            let line = strip_comment(raw_line).trim();
+            if let Some(header) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+                section = header.trim();
+                continue;
+            }
+            let Some((key, value)) = line.split_once('=') else {
+                continue;
+            };
+            let key = key.trim();
+            let value = value.trim();
+            let line_no = line_number.saturating_add(1);
+
+            let version = if is_dependency_section(section)
+                && quoted_string(key).unwrap_or(key) == "adamantium"
+            {
+                Some(
+                    quoted_string(value)
+                        .or_else(|| inline_table_version(value))
+                        .ok_or_else(|| {
+                            format!(
+                                "docs/testing.md:{line_no} `adamantium` dependency has no version string, expected {expected:?}"
+                            )
+                        })?,
+                )
+            } else if is_dependency_section(section)
+                && key.split_once('.').is_some_and(|(name, field)| {
+                    let name = name.trim();
+                    quoted_string(name).unwrap_or(name) == "adamantium" && field.trim() == "version"
+                })
+            {
+                Some(quoted_string(value).ok_or_else(|| {
+                    format!(
+                        "docs/testing.md:{line_no} `adamantium.version` is not a quoted string, expected {expected:?}"
+                    )
+                })?)
+            } else if is_dependency_subtable(section, "adamantium") && key == "version" {
+                Some(quoted_string(value).ok_or_else(|| {
+                    format!(
+                        "docs/testing.md:{line_no} `adamantium` dependency version is not a quoted string, expected {expected:?}"
+                    )
+                })?)
+            } else {
+                None
+            };
+
+            if let Some(found) = version {
+                if found != expected {
+                    return Err(format!(
+                        "docs/testing.md:{line_no} `adamantium` dependency version is {found:?}, expected {expected:?}"
+                    ));
+                }
+                checked = checked.saturating_add(1);
+            }
+        }
+
+        if checked == 0 {
+            return Err(format!(
+                "docs/testing.md has no `adamantium` dependency version lines (expected {expected:?})"
+            ));
+        }
+        Ok(checked)
     }
 
     #[test]
@@ -407,6 +552,69 @@ mod tests {
             major_minor(version)?,
             "ci.yml floor toolchain {toolchain} must match Cargo.toml rust-version {version}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn testing_guide_dependency_versions_match_workspace() -> Result<(), String> {
+        let version = workspace_version(include_str!("../../Cargo.toml"))?;
+        let (major, minor) = major_minor(version)?;
+        let expected = format!("{major}.{minor}");
+        let checked =
+            check_testing_guide_versions(include_str!("../../docs/testing.md"), &expected)?;
+        assert!(
+            checked >= 2,
+            "docs/testing.md should list both `adamantium` dependency lines (expected {expected:?}, found {checked})"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn testing_guide_dependency_version_check_rejects_drift_and_missing_lines() -> Result<(), String>
+    {
+        assert_eq!(
+            workspace_version(
+                "[workspace.package]\nversion = \"0.6.1\"\n[package]\nversion.workspace = true\n"
+            )?,
+            "0.6.1"
+        );
+        assert_eq!(
+            workspace_version("[package]\nname = \"adamantium\"\nversion = \"0.6.1\"\n")?,
+            "0.6.1"
+        );
+
+        let valid = "\
+```toml
+[dependencies]
+adamantium = \"0.6\" # comment
+adamantium-extra = \"0.1\"
+
+[dev-dependencies]
+adamantium = { features = [\"deterministic\"], version = '0.6' }
+```
+";
+        assert_eq!(check_testing_guide_versions(valid, "0.6")?, 2);
+
+        let stale_plain = "```toml\n[dependencies]\nadamantium = \"0.5\"\n```\n";
+        let error = check_testing_guide_versions(stale_plain, "0.6").unwrap_err();
+        assert!(error.contains("docs/testing.md:3"), "{error}");
+        assert!(error.contains("\"0.6\""), "{error}");
+
+        let stale_table = "```toml\n[dev-dependencies]\nadamantium = { version = \"0.5\", features = [\"deterministic\"] }\n```\n";
+        let error = check_testing_guide_versions(stale_table, "0.6").unwrap_err();
+        assert!(error.contains("docs/testing.md:3"), "{error}");
+        assert!(error.contains("\"0.6\""), "{error}");
+
+        let missing_version =
+            "```toml\n[dev-dependencies]\nadamantium = { features = [\"deterministic\"] }\n```\n";
+        let error = check_testing_guide_versions(missing_version, "0.6").unwrap_err();
+        assert!(error.contains("docs/testing.md:3"), "{error}");
+        assert!(error.contains("\"0.6\""), "{error}");
+
+        let empty = "```toml\n[dependencies]\ntokio = \"1\"\n```\n";
+        let error = check_testing_guide_versions(empty, "0.6").unwrap_err();
+        assert!(error.contains("docs/testing.md"), "{error}");
+        assert!(error.contains("\"0.6\""), "{error}");
         Ok(())
     }
 
